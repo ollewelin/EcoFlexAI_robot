@@ -1,0 +1,56 @@
+# Efinity build and temporary artifacts
+work_syn/
+work_pnr/
+work_pt/
+work_dbg/
+outflow/
+RUNPNR_*
+RUNMAP_*
+*.log
+*.log.*
+*.rpt
+*.rpt.xml
+*.bit
+*.bitbin
+*.hex
+*.hexbin
+*.bin
+*.vcd
+*.vvp
+*.gtkw
+*.vdb
+*.lbf
+*.primplace
+*.io_place
+*.net_proto
+*.gplace
+*.place
+*.place.out
+*.qplace
+*.rs
+*.lpf
+*.bsd
+*.ini
+
+# Efinix proprietary IP blocks (RISC-V / Sapphire SoC / generated IP)
+# NEVER commit Efinix-copyrighted HDL/IP files to GitHub.
+# See docs/EFINIX_IP_CONFIG.md for recreation instructions.
+**/ip/
+**/embedded_sw/
+**/EfxSapphireSoc*
+**/RISC_mini*
+**/RISC_mid*
+**/T120_MALM*
+**/efx_soc*
+**/*.peri.xml.bak
+**/settings.json
+
+# Python & OS & Editor
+__pycache__/
+*.pyc
+.venv/
+venv/
+.vscode/
+.DS_Store
+*.swp
+*~
