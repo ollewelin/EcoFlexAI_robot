@@ -30,25 +30,36 @@ Open SystemVerilog FPGA & robotics platform for the **EcoFlexAI** multi-FPGA con
 
 ---
 
-## Known Hardware Issues / Errata
+## Errata
 
-> [!WARNING]
-> **V3.0.4 / V3.1 `+2.5VREF` Current-Sense Reference Bug (`U67` + `R205`)**
->
-> On the V3.0.4/V3.1 board, the shared analog reference net **`+2.5VREF`** feeds all three **DRV8304SRHAR** gate drivers (`U34`, `U38`, `U42` pin 24 `VREF`) and all three **MCP3208** ADCs (`U66`, `U68`, `U69` pin 15 `VREF`) using an **LM4040-2.5** shunt reference (`U67`) biased through **`R205 = 470 Ω`** from `3.3 V`.
->
-> **Two issues prevent valid current-sense (`SOA/SOB/SOC`) readings:**
-> 1. **Voltage below UVLO:** Per the DRV8304 datasheet (`SLVSE39B`), the internal current-sense amplifiers require `VREF = 3.3–5.0 V` and have a `VREFUV = 2.6 V` undervoltage threshold. At `2.50 V`, `U34`/`U38`/`U42` sit below `VREFUV` (observed live: `M1/M2` stuck at `~0.005–0.008 V`, `M3` briefly pulsing `0.68 V` then collapsing toward `0.06 V`).
-> 2. **Insufficient bias current:** Three active DRV8304s draw roughly `3–6 mA` combined on `VREF`, while `R205 = 470 Ω` from `3.3 V` to `2.5 V` can only supply `(3.3 − 2.5) / 470 ≈ 1.7 mA` total.
->
-> **Recommended Fix (no op-amp buffer needed):**
-> - **Quick rework on V3.0.4:** Remove `U67` (`LM4040-2.5`) and replace `R205` (`470 Ω`) with **`0 Ω` or `10 Ω`** to `3.3 V` (using existing `C284 = 4.7 µF` for filtering). Both DRV8304 and MCP3208 accept `3.3 V` directly, and sharing the rail keeps zero-current readings ratiometric around mid-scale (`~2048` LSB).
-> - **Next PCB revision:** Replace `U67` + `R205` with a **3.0 V series reference** capable of higher load current, such as **`REF3030` (3.0 V, 25 mA, SOT-23-3)**.
+### V3.0.4 / V3.1 — `+2.5VREF` Current-Sense Reference Bug (`U67` + `R205`)
 
-Additional bring-up notes (already handled in FPGA RTL/constraints):
+On the V3.0.4/V3.1 board, the shared analog reference net **`+2.5VREF`** feeds all three **DRV8304SRHAR** gate drivers (`U34`, `U38`, `U42` pin 24 `VREF`) and all three **MCP3208** ADCs (`U66`, `U68`, `U69` pin 15 `VREF`) using an **LM4040-2.5** shunt reference (`U67`) biased through **`R205 = 470 Ω`** from `3.3 V`.
+
+**Two issues prevent valid current-sense (`SOA/SOB/SOC`) readings:**
+1. **Voltage below UVLO:** Per the DRV8304 datasheet (`SLVSE39B`), the internal current-sense amplifiers require `VREF = 3.3–5.0 V` and have a `VREFUV = 2.6 V` undervoltage threshold. At `2.50 V`, `U34`/`U38`/`U42` sit below `VREFUV` (observed live: `M1/M2` stuck at `~0.005–0.008 V`, `M3` briefly pulsing `0.68 V` then collapsing toward `0.06 V`).
+2. **Insufficient bias current:** Three active DRV8304s draw roughly `3–6 mA` combined on `VREF`, while `R205 = 470 Ω` from `3.3 V` to `2.5 V` can only supply `(3.3 − 2.5) / 470 ≈ 1.7 mA` total.
+
+**Recommended Fix (no op-amp buffer needed):**
+- **Quick rework on V3.0.4:** Remove `U67` (`LM4040-2.5`) and replace `R205` (`470 Ω`) with **`0 Ω` or `10 Ω`** to `3.3 V` (using existing `C284 = 4.7 µF` for filtering). Both DRV8304 and MCP3208 accept `3.3 V` directly, and sharing the rail keeps zero-current readings ratiometric around mid-scale (`~2048` LSB).
+- **Next PCB revision:** Replace `U67` + `R205` with a **3.0 V series reference** capable of higher load current, such as **`REF3030` (3.0 V, 25 mA, SOT-23-3)**.
+
+### Bring-Up Notes (Handled in FPGA RTL / Constraints)
 - **`MX-NFAULT` (`U100.T9` / `GPIOB_TXP19`):** Open-drain output from `U34/U38/U42` lacks an external PCB pull-up resistor; enabled internal `weak pullup` in `EcoFlexAI_T120.peri.xml`.
 - **`MX-MISO-SDO` (`R308 = 4.7 kΩ`):** Shared open-drain SPI bus with 3× DRV8304, `U65` IMU, and headers has a slow RC rise time at 1.56 MHz. Running `MX_SCLK` at **`390 kHz` (`HALF_DIV = 64`)** gives clean, verified `0x345` (`OCP_CTRL`) and `0x283` (`CSA_CTRL`) readback on all three DRV8304s.
-- **`CAM3` I2C:** Missing PCB traces on V3.0.4 (`N11/P11`) per V3.1 errata #10.
+
+### V3.0.1 (`2026-01-01`) → V3.1 (`2026-02-01`) Hardware Errata & Bug Fixes
+1. **Major LPDDR3 fix:** Replaced 3 shorted pins (`U11`, `R12`, `N12`) — moved from `GND` to `1.2VDDR` (`VDDQ`). Do not fit LPDDR3 on T120 (obsolete memory class).
+2. **Power reset pull-up:** Added `10 kΩ` pull-up on power reset.
+3. **Ethernet PHY magnetics center-tap:** Replaced `0 Ω` to `GND` with **`10 nF` to `GND`** on all 3 Ethernet PHY magnetics.
+4. **Ti60 voltage domain mismatch:** Ti60 ball `R13` (`3.3 V` I/O) connects to `1.8 V` HyperRAM.
+5. **T20F169 reset:** Added reset circuit for T20F169 `CRESET_N`.
+6. **LM2596S bulk capacitance:** Added large bulk electrolytic capacitors to both low-frequency LM2596S switching regulators.
+7. **6-layer PCB stackup / crosstalk:** Inner signal layers `L3` and `L4` have crosstalk and missing double-sided ground reference on impedance-matched tracks where they overlap. Add more GND vias when transitioning `L1 ↔ L3` or `L6 ↔ L4`, since the inner prepreg is thinner and couples strongest to the opposite inner signal layer rather than to `L2`/`L5` GND planes.
+8. **RGMII DDIO mapping:** Use DDIO I/O mapping for all RGMII signals on the T120 and T20 Trion FPGAs.
+9. **Ti60 `CAM5`:** Move `CAM5` to another I/O bank and fix the I2C connection bug.
+10. **T120 `CAM3`:** Missing `I2C SCK` and `SDA` PCB traces to the T120 FPGA (`N11/P11`).
+11. **Top-level swap bug:** Fixed swapped `XB8` and `XB9` nets in `top_level`.
 
 ---
 

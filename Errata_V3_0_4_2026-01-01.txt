@@ -1,0 +1,78 @@
+EcoFlexAI Multi-FPGA Robotics PCB — Errata
+Board revision: V3.0.1 / V3.0.4 (2026-01-01) -> V3.1 (2026-02-01)
+================================================================
+
+Part A: 2026-02-01 Bug Fixes from V3.0 (V3_0_1 2026-01-01) to V3.1
+----------------------------------------------------------------
+1. Major LPDDR3 fix:
+   Replace 3 shorted pins and move them to VDDQ instead.
+   Do not fit LPDDR3 to T120 (outdated/obsolete memory class).
+   U11, R12, N12 now belong to the 1.2VDDR net instead of the GND net.
+
+2. Power reset pull-up:
+   Add 10k pull-up resistor on reset at power.
+
+3. Ethernet PHY magnetics center-tap:
+   Bug at center-tap: 0-ohm to GND should be 10nF to GND on all 3 Ethernet PHY magnetics.
+
+4. Ti60 voltage domain mismatch:
+   Bug: Ti60 ball R13 (3.3V I/O) goes to 1.8V HyperRAM.
+
+5. T20F169 reset circuit:
+   Add reset circuit for the T20F169 to CRESET_N.
+
+6. LM2596S switching regulators bulk capacitance:
+   Add large bulk electrolytic capacitors to both low-frequency LM2596S switch regulators.
+
+7. 6-layer PCB stackup / layout crosstalk:
+   Inner signal layers L3 and L4 have crosstalk and missing double-sided ground
+   reference on impedance-matched tracks at many places where L3 and L4 overlap.
+   Also add more GND vias when switching from L1 to L3 or L6 to L4, because the
+   inner signal layers have thinner prepreg and strongest coupling to the opposite
+   inner signal layer rather than to the L2 or L5 GND plane.
+
+8. RGMII DDIO I/O mapping:
+   Use DDIO I/O mapping for all RGMII signals on the T120 and T20 Trion FPGAs.
+
+9. Ti60 CAM5:
+   Move CAM5 to another I/O bank and fix the I2C connection bug.
+
+10. T120 CAM3:
+    Missing I2C SCK and SDA PCB wires to the T120 FPGA (balls N11 / P11).
+
+11. Top-level swap bug:
+    Fixed swap bug at top_level for XB8 and XB9.
+
+
+Part B: V3.0.4 Bring-Up Errata (Discovered 2026-12-31)
+------------------------------------------------------
+12. +2.5VREF Current-Sense Reference Bug (U67 LM4040-2.5 + R205 470 ohm):
+    The shared +2.5VREF net feeds all three DRV8304SRHAR gate drivers
+    (U34, U38, U42 pin 24 VREF) and all three MCP3208 ADCs (U66, U68, U69 pin 15 VREF).
+    Two problems prevent valid SOA/SOB/SOC current-sense readings:
+      a) Voltage below UVLO: Per TI DRV8304 datasheet (SLVSE39B), the current-sense
+         amplifiers require VREF = 3.3-5.0 V and have VREFUV = 2.6 V. At 2.50 V,
+         U34/U38/U42 sit below VREFUV.
+         Observed on live V3.0.4 hardware (PWM OFF, MX_ENABLE=1):
+           - M1 (U34) SOA/B/C: ~0.005-0.006 V
+           - M2 (U38) SOA/B/C: ~0.007-0.008 V
+           - M3 (U42) SOA/B/C: briefly ~0.68 V, decaying to ~0.06 V
+      b) Insufficient bias current: 3x active DRV8304 draw ~3-6 mA combined on VREF,
+         while R205 = 470 ohm from 3.3 V to 2.5 V can supply at most
+         (3.3 - 2.5) / 470 = 1.7 mA total.
+    Recommended fix (no op-amp buffer needed):
+      - Quick rework on V3.0.4: Remove U67 (LM4040-2.5) and replace R205 (470 ohm)
+        with 0 ohm or 10 ohm to 3.3 V (keep C284 = 4.7 uF). Both DRV8304 and MCP3208
+        accept 3.3 V directly, keeping 0 A ratiometric at mid-scale (~2048 LSB).
+      - Next PCB revision: Replace U67 + R205 with a 3.0 V series reference such as
+        REF3030 (3.0 V, 25 mA, SOT-23-3).
+
+13. MX-NFAULT missing external pull-up (U100.T9 / GPIOB_TXP19):
+    Open-drain nFAULT from U34/U38/U42 has no external pull-up resistor on PCB.
+    Workaround active: internal weak pull-up enabled in EcoFlexAI_T120.peri.xml.
+
+14. MX-MISO-SDO slow RC rise time (R308 = 4.7 kOhm):
+    Shared open-drain SPI bus (U34/U38/U42, U65 IMU, headers) cannot reliably meet
+    1.56 MHz timing with a 4.7 kOhm pull-up (read back 0x100 instead of 0x345).
+    Workaround active: MX_SCLK set to 390 kHz (HALF_DIV = 64) -> verified 0x345
+    (OCP_CTRL) and 0x283 (CSA_CTRL) readback on all three DRV8304s.
