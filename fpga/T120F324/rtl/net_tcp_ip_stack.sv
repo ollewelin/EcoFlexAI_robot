@@ -16,11 +16,12 @@
 `default_nettype none
 
 module net_tcp_ip_stack #(
-    parameter logic [47:0] MY_MAC   = 48'h00_12_34_56_78_9A,
-    parameter logic [31:0] MY_IP    = {8'd192, 8'd168, 8'd1, 8'd50},
-    parameter logic [15:0] TCP_PORT = 16'd5000,
-    parameter int          CLK_HZ   = 50_000_000,
-    parameter bit          SIM_FAST = 1'b0
+    parameter logic [47:0] MY_MAC         = 48'h00_12_34_56_78_9A,
+    parameter logic [31:0] MY_IP          = {8'd192, 8'd168, 8'd1, 8'd50},
+    parameter logic [15:0] TCP_PORT       = 16'd5000,
+    parameter logic [15:0] UDP_VIDEO_PORT = 16'd5002,
+    parameter int          CLK_HZ         = 50_000_000,
+    parameter bit          SIM_FAST       = 1'b0
 ) (
     input  wire         clk,
     input  wire         rst_n,
@@ -57,7 +58,14 @@ module net_tcp_ip_stack #(
 
     // Optional 1 Hz UDP broadcast telemetry beacon (255.255.255.255:5001)
     input  wire         beacon_en,
-    input  wire [127:0] beacon_payload
+    input  wire [127:0] beacon_payload,
+
+    // Fast UDP Video TX Stream Interface (to connected TCP peer on UDP_VIDEO_PORT)
+    input  wire         udp_tx_req,      // hold high when a UDP packet is ready
+    input  wire [10:0]  udp_tx_len,      // UDP payload length (bytes, e.g. 1040)
+    output logic        udp_tx_grant,    // 1-cycle pulse when stack accepts packet
+    output logic [10:0] udp_tx_idx,      // requested payload byte index 0..len-1
+    input  wire [7:0]   udp_tx_data      // payload byte (1-cycle latency allowed)
 );
 
     localparam int RTX_TIMEOUT_CYCLES   = SIM_FAST ? 5000 : ((CLK_HZ / 1000) * 60); // 60 ms (>40ms Linux Delayed ACK)
@@ -189,6 +197,9 @@ module net_tcp_ip_stack #(
         T_ARP_BUILD,
         T_ICMP_BUILD,
         T_BEACON_BUILD,
+        T_UDP_HDR,
+        T_UDP_DATA_WAIT,
+        T_UDP_DATA,
         T_TCP_HDR,
         T_TCP_DATA_WAIT,
         T_TCP_DATA,
@@ -413,6 +424,8 @@ module net_tcp_ip_stack #(
             mac_tx_wdata     <= 8'h00;
             mac_tx_start     <= 1'b0;
             mac_tx_len       <= 11'd0;
+            udp_tx_grant     <= 1'b0;
+            udp_tx_idx       <= 11'd0;
 
             tcp_tx_bytes_cnt <= 32'd0;
             tcp_rx_bytes_cnt <= 32'd0;
@@ -423,6 +436,7 @@ module net_tcp_ip_stack #(
             mac_tx_we    <= 1'b0;
             mac_tx_start <= 1'b0;
             app_rx_valid <= 1'b0;
+            udp_tx_grant <= 1'b0;
 
             // Application TX write pointer advance
             if (app_tx_valid && app_tx_ready) begin
@@ -799,6 +813,108 @@ module net_tcp_ip_stack #(
                             t_is_icmp     <= 1'b0;
                             t_state       <= T_TCP_HDR;
                         end
+                        // Priority 7: High-Speed UDP Video Packet (to TCP peer:5002)
+                        else if (tcp_state == TCP_ESTABLISHED && udp_tx_req) begin
+                            udp_tx_grant  <= 1'b1;
+                            udp_tx_idx    <= 11'd0;
+                            t_idx         <= 11'd0;
+                            t_tcp_pay_len <= udp_tx_len;
+                            t_tcp_tot_len <= 11'd8 + udp_tx_len;
+                            t_ip_tot_len  <= 16'd28 + {5'd0, udp_tx_len};
+                            t_frame_len   <= 11'd42 + udp_tx_len;
+                            ip_csum_acc   <= 32'd0;
+                            ip_id_cnt     <= ip_id_cnt + 16'd1;
+                            t_is_tcp      <= 1'b0;
+                            t_is_icmp     <= 1'b0;
+                            t_state       <= T_UDP_HDR;
+                        end
+                    end
+                end
+
+                T_UDP_HDR: begin
+                    logic [7:0] b;
+                    if (t_idx < 11'd14) begin
+                        case (t_idx[3:0])
+                            4'd0:  b = peer_mac[47:40];
+                            4'd1:  b = peer_mac[39:32];
+                            4'd2:  b = peer_mac[31:24];
+                            4'd3:  b = peer_mac[23:16];
+                            4'd4:  b = peer_mac[15:8];
+                            4'd5:  b = peer_mac[7:0];
+                            4'd6:  b = MY_MAC[47:40];
+                            4'd7:  b = MY_MAC[39:32];
+                            4'd8:  b = MY_MAC[31:24];
+                            4'd9:  b = MY_MAC[23:16];
+                            4'd10: b = MY_MAC[15:8];
+                            4'd11: b = MY_MAC[7:0];
+                            4'd12: b = 8'h08;
+                            4'd13: b = 8'h00;
+                            default: b = 8'h00;
+                        endcase
+                    end else if (t_idx < 11'd34) begin
+                        case (t_idx - 11'd14)
+                            11'd0:  b = 8'h45;
+                            11'd1:  b = 8'h00;
+                            11'd2:  b = t_ip_tot_len[15:8];
+                            11'd3:  b = t_ip_tot_len[7:0];
+                            11'd4:  b = ip_id_cnt[15:8];
+                            11'd5:  b = ip_id_cnt[7:0];
+                            11'd6:  b = 8'h00;
+                            11'd7:  b = 8'h00;
+                            11'd8:  b = 8'd64;
+                            11'd9:  b = 8'd17; // UDP
+                            11'd10: b = 8'h00;
+                            11'd11: b = 8'h00;
+                            11'd12: b = MY_IP[31:24];
+                            11'd13: b = MY_IP[23:16];
+                            11'd14: b = MY_IP[15:8];
+                            11'd15: b = MY_IP[7:0];
+                            11'd16: b = peer_ip[31:24];
+                            11'd17: b = peer_ip[23:16];
+                            11'd18: b = peer_ip[15:8];
+                            11'd19: b = peer_ip[7:0];
+                            default: b = 8'h00;
+                        endcase
+                        if (t_idx[0] == 1'b0) csum_hi_byte <= b;
+                        else ip_csum_acc <= ip_csum_acc + {16'd0, csum_hi_byte, b};
+                    end else begin
+                        case (t_idx - 11'd34)
+                            11'd0: b = UDP_VIDEO_PORT[15:8];
+                            11'd1: b = UDP_VIDEO_PORT[7:0];
+                            11'd2: b = UDP_VIDEO_PORT[15:8];
+                            11'd3: b = UDP_VIDEO_PORT[7:0];
+                            11'd4: b = {5'd0, t_tcp_tot_len[10:8]};
+                            11'd5: b = t_tcp_tot_len[7:0];
+                            default: b = 8'h00; // IPv4 UDP checksum optional
+                        endcase
+                    end
+
+                    mac_tx_we    <= 1'b1;
+                    mac_tx_waddr <= t_idx;
+                    mac_tx_wdata <= b;
+                    if (t_idx == 11'd41) begin
+                        t_idx      <= 11'd42;
+                        udp_tx_idx <= 11'd0;
+                        t_state    <= T_UDP_DATA_WAIT;
+                    end else begin
+                        t_idx <= t_idx + 11'd1;
+                    end
+                end
+
+                T_UDP_DATA_WAIT: begin
+                    t_state <= T_UDP_DATA;
+                end
+
+                T_UDP_DATA: begin
+                    mac_tx_we    <= 1'b1;
+                    mac_tx_waddr <= t_idx;
+                    mac_tx_wdata <= udp_tx_data;
+                    if (udp_tx_idx + 11'd1 >= t_tcp_pay_len) begin
+                        t_state <= T_PATCH_IP_CSUM0;
+                    end else begin
+                        t_idx      <= t_idx + 11'd1;
+                        udp_tx_idx <= udp_tx_idx + 11'd1;
+                        t_state    <= T_UDP_DATA_WAIT;
                     end
                 end
 

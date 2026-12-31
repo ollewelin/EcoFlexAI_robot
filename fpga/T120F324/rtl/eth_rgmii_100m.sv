@@ -136,6 +136,8 @@ module eth_rgmii_100m (
     logic        tx_pending_100m;
     logic [10:0] tx_target_len;
     logic [10:0] tx_byte_idx;
+    logic        tx_at_end;      // pre-registered (tx_byte_idx + 1 >= tx_target_len)
+    logic        tx_at_min_pad;  // pre-registered (tx_byte_idx + 1 >= 60)
     logic        tx_hi_nib;      // 0 = low nibble [3:0], 1 = high nibble [7:4]
     logic [4:0]  tx_cnt;
     logic [31:0] tx_crc;
@@ -156,6 +158,8 @@ module eth_rgmii_100m (
             tx_state         <= TX_IDLE;
             tx_target_len    <= 11'd60;
             tx_byte_idx      <= 11'd0;
+            tx_at_end        <= 1'b0;
+            tx_at_min_pad    <= 1'b0;
             tx_rd_addr       <= 11'd0;
             tx_hi_nib        <= 1'b0;
             tx_cnt           <= 5'd0;
@@ -189,6 +193,8 @@ module eth_rgmii_100m (
                             tx_target_len   <= tx_len_lat_sys;
                             tx_byte_idx     <= 11'd0;
                             tx_rd_addr      <= 11'd0;
+                            tx_at_end       <= 1'b0;
+                            tx_at_min_pad   <= 1'b0;
                             tx_hi_nib       <= 1'b0;
                             tx_cnt          <= 5'd0;
                             tx_crc          <= 32'hFFFF_FFFF;
@@ -214,9 +220,11 @@ module eth_rgmii_100m (
                     TX_DATA: begin
                         rgmii_txctl <= 1'b1;
                         if (!tx_hi_nib) begin
-                            rgmii_txd <= tx_cur_byte[3:0];
-                            tx_crc    <= crc32_nibble(tx_crc, tx_cur_byte[3:0]);
-                            tx_hi_nib <= 1'b1;
+                            rgmii_txd     <= tx_cur_byte[3:0];
+                            tx_crc        <= crc32_nibble(tx_crc, tx_cur_byte[3:0]);
+                            tx_at_end     <= (tx_byte_idx + 11'd1 >= tx_target_len);
+                            tx_at_min_pad <= (tx_byte_idx + 11'd1 >= 11'd60);
+                            tx_hi_nib     <= 1'b1;
                         end else begin
                             logic [31:0] next_crc;
                             next_crc   = crc32_nibble(tx_crc, tx_cur_byte[7:4]);
@@ -224,8 +232,8 @@ module eth_rgmii_100m (
                             tx_crc    <= next_crc;
                             tx_hi_nib <= 1'b0;
 
-                            if (tx_byte_idx + 11'd1 >= tx_target_len) begin
-                                if (tx_byte_idx + 11'd1 < 11'd60) begin
+                            if (tx_at_end) begin
+                                if (!tx_at_min_pad) begin
                                     tx_byte_idx <= tx_byte_idx + 11'd1;
                                     tx_state    <= TX_PAD;
                                 end else begin
@@ -245,14 +253,15 @@ module eth_rgmii_100m (
                         rgmii_txctl <= 1'b1;
                         rgmii_txd   <= 4'h0;
                         if (!tx_hi_nib) begin
-                            tx_crc    <= crc32_nibble(tx_crc, 4'h0);
-                            tx_hi_nib <= 1'b1;
+                            tx_crc        <= crc32_nibble(tx_crc, 4'h0);
+                            tx_at_min_pad <= (tx_byte_idx + 11'd1 >= 11'd60);
+                            tx_hi_nib     <= 1'b1;
                         end else begin
                             logic [31:0] next_crc;
                             next_crc   = crc32_nibble(tx_crc, 4'h0);
                             tx_crc    <= next_crc;
                             tx_hi_nib <= 1'b0;
-                            if (tx_byte_idx + 11'd1 >= 11'd60) begin
+                            if (tx_at_min_pad) begin
                                 tx_fcs_word <= ~next_crc;
                                 tx_cnt      <= 5'd0;
                                 tx_state    <= TX_FCS;

@@ -1,4 +1,4 @@
-<efx:project xmlns:efx="http://www.efinixinc.com/enf_proj" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="EcoFlexAI_T120" description="EcoFlexAI T120F324 Pure SystemVerilog 100M TCP/IP + IMX219 128x128 100Hz Camera" sw_version="2025.2.288.2.10" xsi:schemaLocation="http://www.efinixinc.com/enf_proj enf_proj.xsd" last_run_state="pass" last_run_flow="bitstream" last_change="1798660113" config_result_in_sync="sync" design_ood="sync" place_ood="sync" route_ood="sync">
+<efx:project xmlns:efx="http://www.efinixinc.com/enf_proj" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="EcoFlexAI_T120" description="EcoFlexAI T120F324 Pure SystemVerilog 100M TCP/IP + IMX219 128x128 100Hz Camera" sw_version="2025.2.288.2.10" xsi:schemaLocation="http://www.efinixinc.com/enf_proj enf_proj.xsd" last_run_state="pass" last_run_flow="bitstream" last_change="1798714729" config_result_in_sync="sync" design_ood="sync" place_ood="sync" route_ood="sync">
     <efx:device_info>
         <efx:family name="Trion" />
         <efx:device name="T120F324" />
@@ -12,6 +12,10 @@
         <efx:design_file name="rtl/imx219_i2c_ctrl.sv" version="default" library="default" />
         <efx:design_file name="rtl/mipi_cam_capture.sv" version="default" library="default" />
         <efx:design_file name="rtl/ecoflex_app.sv" version="default" library="default" />
+        <efx:design_file name="rtl/foc_pwm_safe.sv" version="default" library="default" />
+        <efx:design_file name="rtl/drv8304_spi_ctrl.sv" version="default" library="default" />
+        <efx:design_file name="rtl/mcp3208_adc_ctrl.sv" version="default" library="default" />
+        <efx:design_file name="rtl/foc_motor_subsystem.sv" version="default" library="default" />
         <efx:design_file name="rtl/uart_diag_tx.sv" version="default" library="default" />
         <efx:design_file name="rtl/top_level.sv" version="default" library="default" />
         <efx:top_vhdl_arch name="" />
